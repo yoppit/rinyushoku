@@ -1,0 +1,7 @@
+{
+  "name": "rinyushoku",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}
