@@ -1,0 +1,136 @@
+// 画面に依存しない純粋な処理
+
+export const REACTIONS = ['よく食べた', 'ふつう', '残した'];
+export const MAX_ITEMS = 20;
+
+const pad = (n) => String(n).padStart(2, '0');
+
+// 端末の現地時刻の日付（toISOString は使わない。朝9時前に前日になるため）
+export function todayString(now) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export function formatDay(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  const weekday = '日月火水木金土'[new Date(year, month - 1, day).getDay()];
+  return `${month}月${day}日（${weekday}）`;
+}
+
+// 日も時刻も新しい順。同じ時刻は元の順を保つ
+export function groupByDay(records) {
+  const groups = [];
+  for (const record of [...records].sort((a, b) => b.datetime.localeCompare(a.datetime))) {
+    const date = record.datetime.slice(0, 10);
+    if (groups.at(-1)?.date !== date) groups.push({ date, records: [] });
+    groups.at(-1).records.push(record);
+  }
+  return groups;
+}
+
+// "YYYY-MM-DDTHH:mm" で、実在する日時か
+function isDatetime(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 16) === value;
+}
+
+// エラー文を返す。問題なければ null。条件は gas/logic.js の validateInput と同じ
+export function checkForm(form) {
+  if (!isDatetime(form.datetime)) return '日時を入力してください。';
+  let count = 0;
+  for (const item of form.items) {
+    const food = item.food.trim();
+    const amount = item.amount.trim();
+    if (food.length > 50) return '食材は50文字以内にしてください。';
+    if (amount.length > 30) return '量は30文字以内にしてください。';
+    if (!food && amount) return '量を入力した行は、食材も入力してください。';
+    if (food) count += 1;
+  }
+  if (count === 0) return '食材を入力してください。';
+  if (count > MAX_ITEMS) return `食材は${MAX_ITEMS}件までです。`;
+  if (!REACTIONS.includes(form.reaction)) return '食べた様子を選んでください。';
+  if (form.memo.trim().length > 500) return '体調・メモは500文字以内にしてください。';
+  return null;
+}
+
+const emptyItem = () => ({ food: '', amount: '' });
+
+// IDはフォームを開いた時に決め、再送しても二重に保存されないようにする
+export function newForm(id, now) {
+  const datetime = `${todayString(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return { id, datetime, items: [emptyItem()], reaction: '', memo: '' };
+}
+
+// 送信する形にする（秒と空の行を除き、前後の空白を除く）
+export function toRecord(form) {
+  return {
+    id: form.id,
+    datetime: form.datetime.slice(0, 16),
+    items: form.items
+      .map(({ food, amount }) => ({ food: food.trim(), amount: amount.trim() }))
+      .filter(({ food, amount }) => food || amount),
+    reaction: form.reaction,
+    memo: form.memo.trim(),
+  };
+}
+
+// 端末に保存した下書きを読む。なければ、または壊れていれば null
+export function parseDraft(json) {
+  let draft;
+  try {
+    draft = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const isText = (value) => typeof value === 'string';
+  if (!draft || !isText(draft.id) || !draft.id || !isText(draft.datetime) || !isText(draft.reaction) || !isText(draft.memo)) return null;
+  if (!Array.isArray(draft.items) || !draft.items.every((item) => item && isText(item.food) && isText(item.amount))) return null;
+  const { id, datetime, items, reaction, memo } = draft;
+  return { id, datetime, items: items.length ? items : [emptyItem()], reaction, memo };
+}
+
+// 送った内容とサーバーに保存されている内容が同じか
+export function isSameRecord(sent, saved) {
+  const content = (r) => JSON.stringify([r.datetime, r.items.map((i) => [i.food, i.amount]), r.reaction, r.memo]);
+  return content(sent) === content(saved);
+}
+
+const ERROR_TEXT = {
+  NO_ID_TOKEN: 'ログイン情報（IDトークン）を取得できませんでした。LINEで開き直してください。',
+  AUTH_EXPIRED: 'ログインの有効期限が切れました。LINEで開き直してください。',
+  AUTH_INVALID: 'ログインを確認できませんでした。LINEで開き直してください。',
+  NOT_REGISTERED: 'このアカウントは登録されていません。',
+  BAD_REQUEST: '入力内容を確認してください。',
+};
+
+export function describeError(code) {
+  return ERROR_TEXT[code] ?? '通信に失敗しました。時間をおいて、もう一度お試しください。';
+}
+
+// 保存の失敗。通信やサーバーのエラーは、届いている可能性があるので失敗と断定しない
+export function describeSaveError(code) {
+  if (code === undefined || code === 'SERVER_ERROR') {
+    return '保存できたか確認できませんでした。もう一度「保存」を押しても二重には保存されません。';
+  }
+  return `保存できませんでした。${describeError(code)}入力内容はこの端末に残っています。`;
+}
+
+// 開いた時から何か入力されたか
+export function hasInput(form, openedDatetime) {
+  return form.datetime !== openedDatetime
+    || form.reaction !== ''
+    || form.memo.trim() !== ''
+    || form.items.some(({ food, amount }) => food.trim() || amount.trim());
+}
+
+const STALE_MS = 60 * 1000;
+
+export function isStale(loadedAt, now) {
+  return now - loadedAt > STALE_MS;
+}
+
+// サーバーの一覧に、読み込み中に保存して一覧にまだない記録を足す
+export function mergeRecords(server, saved) {
+  const ids = new Set(server.map((r) => r.id));
+  return [...saved.filter((r) => !ids.has(r.id)), ...server];
+}
