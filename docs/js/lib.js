@@ -134,3 +134,23 @@ export function mergeRecords(server, saved) {
   const ids = new Set(server.map((r) => r.id));
   return [...saved.filter((r) => !ids.has(r.id)), ...server];
 }
+
+// 食材の選択肢（重複なし）。今日の予定にあるものは「ほかの予定」に出さない
+export function foodOptions(plans, today) {
+  // 50文字を超える食材は保存できないので出さない
+  const foods = (list) => list.flatMap((plan) => plan.foods).filter((food) => food.length <= 50);
+  const todays = new Set(foods(plans.filter((plan) => plan.date === today)));
+  const others = new Set(foods(plans).filter((food) => !todays.has(food)));
+  return { today: [...todays], others: [...others] };
+}
+
+// 今日以降の予定を日付順にする
+export function upcomingPlans(plans, today) {
+  return plans.filter((plan) => plan.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// 食材の欄を手入力にするか。入力中の欄と、選択肢にない食材は隠さない
+export function isManualFood(food, options, focused) {
+  const value = food.trim();
+  return focused || (value !== '' && !options.today.includes(value) && !options.others.includes(value));
+}

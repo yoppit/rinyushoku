@@ -3,7 +3,7 @@ import { LIFF_ID, API_URL } from './config.js';
 import { callApi, ApiError } from './api.js';
 import {
   todayString, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError,
-  describeSaveError, hasInput, isStale, mergeRecords,
+  describeSaveError, hasInput, isStale, mergeRecords, foodOptions,
 } from './lib.js';
 import { element, card, button, tabBar, todayView, historyView, plansView, formView } from './views.js';
 
@@ -20,6 +20,8 @@ const state = {
   openedDatetime: '', // フォームを開いた時の日時（入力の有無の判定用）
   restored: false,
   records: [],
+  plans: [],
+  formView: null, // 表示中の入力画面
   loading: true,
   loadError: null,
   blocked: false,
@@ -57,19 +59,17 @@ function render() {
   nav.replaceChildren(...tabBar(state.view, select));
 
   const nodes = [];
-  if (state.view === 'plans') {
-    nodes.push(...plansView());
-  } else {
-    if (state.loading) nodes.push(card(element('p', '読み込み中…')));
-    if (state.loadError) {
-      nodes.push(card(element('p', '記録の読み込みに失敗しました。'), button('再読み込み', load, 'secondary wide')));
-    }
-    // 読み込みに失敗して何もないときは「まだありません」を出さない
-    const options = { loading: state.loading || Boolean(state.loadError), onAdd: openForm };
-    nodes.push(...(state.view === 'today'
-      ? todayView(todayString(new Date()), state.records, options)
-      : historyView(state.records, options)));
+  if (state.loading) nodes.push(card(element('p', '読み込み中…')));
+  if (state.loadError) {
+    const target = state.view === 'plans' ? '予定' : '記録';
+    nodes.push(card(element('p', `${target}の読み込みに失敗しました。`), button('再読み込み', load, 'secondary wide')));
   }
+  // 読み込みに失敗して何もないときは「ありません」を出さない
+  const options = { plans: state.plans, loading: state.loading || Boolean(state.loadError), onAdd: openForm };
+  const today = todayString(new Date());
+  if (state.view === 'today') nodes.push(...todayView(today, state.records, options));
+  else if (state.view === 'history') nodes.push(...historyView(state.records, options));
+  else nodes.push(...plansView(today, state.plans, options));
   main.replaceChildren(...nodes);
 }
 
@@ -88,6 +88,7 @@ function openForm() {
 
 function closeForm() {
   state.form = null;
+  state.formView = null;
   writeDraft(null);
   select('today');
 }
@@ -96,6 +97,7 @@ function showForm() {
   const form = state.form;
   const view = formView(form, {
     notice: state.restored ? '前回の入力を復元しました' : '',
+    options: currentFoodOptions(),
     // 入力があるときだけ下書きにする。閉じたあとに届くイベントは無視する
     onChange: () => {
       if (state.form === form) writeDraft(hasInput(form, state.openedDatetime) ? form : null);
@@ -112,7 +114,12 @@ function showForm() {
     },
     onDiscard: closeForm,
   });
+  state.formView = view;
   main.replaceChildren(view.node);
+}
+
+function currentFoodOptions() {
+  return foodOptions(state.plans, todayString(new Date()));
 }
 
 async function save(form, view) {
@@ -164,9 +171,12 @@ async function load() {
   state.loadError = null;
   if (state.view !== 'form') render();
   try {
-    const { records } = await callApi('list');
+    const { records, plans } = await callApi('list');
     if (count !== loadCount) return; // あとから始めた読み込みに任せる
     state.records = mergeRecords(records, savedDuringLoad);
+    state.plans = plans ?? [];
+    // 入力中なら、食材の選択肢だけを差し替える
+    state.formView?.setFoodOptions(currentFoodOptions());
   } catch (error) {
     if (count !== loadCount) return;
     if (error instanceof ApiError && BLOCKING.includes(error.code)) {

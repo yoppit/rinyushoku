@@ -180,6 +180,35 @@ textarea {
   font-size: 1rem;
 }
 
+select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 28px 8px 10px;
+  border: 1px solid #c5cfca;
+  border-radius: var(--radius);
+  /* 標準の見た目を消すので、下向きの矢印を描く */
+  -webkit-appearance: none;
+  appearance: none;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--accent) 50%) right 15px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--accent) 50%) right 10px center / 5px 5px no-repeat,
+    var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+
+.food-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
 input[type="datetime-local"] {
   -webkit-appearance: none;
   appearance: none;
@@ -188,6 +217,7 @@ input[type="datetime-local"] {
 .item-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 96px 44px;
+  align-items: start;
   gap: 8px;
   margin-bottom: 8px;
 }

@@ -3,6 +3,7 @@
 
 const VERIFY_URL = 'https://api.line.me/oauth2/v2.1/verify';
 const RECORD_SHEET = '記録';
+const PLAN_SHEET = '予定';
 const SHEET_HEADERS = {
   記録: ['ID', '日時', '食材と量(JSON)', '様子', 'メモ', '記録者', '作成日時'],
   予定: ['予定日', '食材', 'メモ'],
@@ -88,26 +89,43 @@ function openSpreadsheet(id) {
   }
 }
 
-function recordSheet() {
-  const sheet = openSpreadsheet(requireProperty('SPREADSHEET_ID')).getSheetByName(RECORD_SHEET);
+function openBook() {
+  return openSpreadsheet(requireProperty('SPREADSHEET_ID'));
+}
+
+function recordSheet(book = openBook()) {
+  const sheet = book.getSheetByName(RECORD_SHEET);
   if (!sheet) throw new Error(`${RECORD_SHEET} シートがありません。setup を実行してください`);
   return sheet;
 }
 
 // 見出しを除いた全行
-function readRows(sheet) {
+function readRows(sheet, name = RECORD_SHEET) {
   const last = sheet.getLastRow();
-  return last < 2 ? [] : sheet.getRange(2, 1, last - 1, SHEET_HEADERS[RECORD_SHEET].length).getValues();
+  return last < 2 ? [] : sheet.getRange(2, 1, last - 1, SHEET_HEADERS[name].length).getValues();
+}
+
+// 予定は手で編集されるので、シートがない・読めない場合も記録の表示は止めない
+function readPlans(book) {
+  try {
+    const sheet = book.getSheetByName(PLAN_SHEET);
+    return sheet ? readRows(sheet, PLAN_SHEET).map(rowToPlan).filter(Boolean) : [];
+  } catch (error) {
+    // 例外の内容にはシートの値が含まれうるので記録しない
+    console.error(`${PLAN_SHEET} シートを読めません`);
+    return [];
+  }
 }
 
 // 日時の新しい順。同じ日時は後から追記した行を先にする
 function listRecords(name) {
-  const records = readRows(recordSheet())
+  const book = openBook();
+  const records = readRows(recordSheet(book))
     .reverse()
     .map(rowToRecord)
     .filter(Boolean)
     .sort((a, b) => b.datetime.localeCompare(a.datetime));
-  return { ok: true, data: { name, records, plans: [] } };
+  return { ok: true, data: { name, records, plans: readPlans(book) } };
 }
 
 function addRecord(rawInput, author) {

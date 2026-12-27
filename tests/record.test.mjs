@@ -228,3 +228,61 @@ test('setupはシートと見出しを作り、IDを保存する。再実行し�
   assert.deepEqual(rows('記録'), [HEADERS, ['a1']]);
   assert.deepEqual(rows('予定'), [PLAN_HEADERS]);
 });
+
+test('区切り', () => assert.deepEqual(logic.splitFoods(' にんじん 、、10倍がゆ、 '), ['にんじん', '10倍がゆ']));
+test('区切り: 空欄と数値', () => {
+  assert.deepEqual(logic.splitFoods(''), []);
+  assert.deepEqual(logic.splitFoods(10), ['10']);
+});
+test('手書きの予定行', () => {
+  assert.equal(logic.rowToPlan([new Date('2027-01-17T15:00:00Z'), 'とうふ', '']).date, '2027-01-18');
+  assert.equal(logic.rowToPlan(['2027/1/8', 'とうふ', '']).date, '2027-01-08');
+  assert.equal(logic.rowToPlan(['', 'とうふ', '']), null);
+});
+test('予定行の食材とメモ', () => assert.deepEqual(logic.rowToPlan([' 2027-01-08 ', 'かゆ、とうふ', 3]), { date: '2027-01-08', foods: ['かゆ', 'とうふ'], memo: '3' }));
+test('読めない予定行', () => {
+  for (const row of [['2027/1/8', '', ''], ['2027/1/8', '、 、', ''], ['あした', 'とうふ', ''], ['2027/2/30', 'とうふ', ''], [46000, 'とうふ', ''], [new Date('x'), 'とうふ', '']]) {
+    assert.equal(logic.rowToPlan(row), null, String(row));
+  }
+});
+
+// 予定シートを持つ本
+function bookWithPlans(plans) {
+  const book = fakeBook({ 記録: fakeSheet([HEADERS], []) }, []);
+  if (plans) book.sheets['予定'] = plans;
+  return book;
+}
+test('listは予定を返し、読めない行は除く', () => {
+  const rows = [PLAN_HEADERS, [new Date('2027-01-17T15:00:00Z'), 'にんじん、とうふ', 'やわらかめ'], ['', '', ''], ['2027/1/19', 'かゆ', '']];
+  const { post } = load({ book: bookWithPlans(fakeSheet(rows, [])) });
+  assert.deepEqual(post({ action: 'list' }).data.plans, [
+    { date: '2027-01-18', foods: ['にんじん', 'とうふ'], memo: 'やわらかめ' },
+    { date: '2027-01-19', foods: ['かゆ'], memo: '' },
+  ]);
+});
+test('予定シートがない・壊れていても記録は返す', () => {
+  const broken = { getLastRow: () => 3, getRange: () => { throw new Error('範囲外 secret-value'); } };
+  for (const plans of [null, broken, fakeSheet([], [])]) {
+    const { post, logs } = load({ book: bookWithPlans(plans) });
+    const response = post({ action: 'list' });
+    assert.equal(response.ok, true);
+    assert.deepEqual(response.data.plans, []);
+    assert.deepEqual(response.data.records, []);
+    assert.doesNotMatch(logs.join(), /secret-value/);
+  }
+});
+
+test('手入力の予定日の表記ゆれ', () => {
+  for (const value of ['２０２７／１／１８', '２０２７－０１－１８', '2027年1月18日', '２０２７年１月１８日', '2027/1/18 10:00', '2027-01-18T10:00:00', '2027年1月18日　9:05']) {
+    assert.equal(logic.rowToPlan([value, 'とうふ', ''])?.date, '2027-01-18', value);
+  }
+  for (const value of ['2027年2月30日', '2027/1/18 あさ', '2027年1/18', '1月18日']) {
+    assert.equal(logic.rowToPlan([value, 'とうふ', '']), null, value);
+  }
+});
+test('食材やメモが日付セルでも、長い日時の文字列にしない', () => {
+  const cell = new Date('2027-01-01T15:00:00Z');
+  assert.equal(logic.rowToPlan(['2027/1/18', cell, '']), null);
+  assert.equal(logic.rowToPlan(['2027/1/18', 'とうふ', cell]).memo, '2027-01-02');
+  assert.equal(logic.rowToPlan(['2027/1/18', 'とうふ', new Date('x')]).memo, '');
+});

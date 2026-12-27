@@ -94,6 +94,44 @@ function rowToRecord(row) {
   };
 }
 
+// 「、」区切りの食材。前後の空白を除き、空の要素は無視する
+function splitFoods(cell) {
+  // 日付セルは食材ではないので使わない
+  if (isDateCell(cell)) return [];
+  return String(cell).split('、').map((food) => food.trim()).filter(Boolean);
+}
+
+// 予定シートは手で入力する。列: 予定日、食材、メモ。日付か食材が読めない行は null
+function rowToPlan(row) {
+  const date = toDate(row[0]);
+  const foods = splitFoods(row[1]);
+  if (!date || !foods.length) return null;
+  return { date, foods, memo: cellText(row[2]) };
+}
+
+function isDateCell(value) {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
+// 日付セルは日本時間の "YYYY-MM-DD" にする
+function cellText(value) {
+  return isDateCell(value) ? toDate(value) || '' : String(value);
+}
+
+// 日付セル（Date）か文字列を "YYYY-MM-DD" にする。読めなければ null
+// 手入力は全角、「年月日」、後ろの時刻も受け付ける
+function toDate(value) {
+  if (isDateCell(value)) {
+    return isNaN(value.getTime()) ? null : formatJst(value).slice(0, 10);
+  }
+  const text = String(value).normalize('NFKC').trim();
+  const match = /^(\d{4})(?:([-/])(\d{1,2})[-/](\d{1,2})|年(\d{1,2})月(\d{1,2})日)(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(text);
+  if (!match) return null;
+  const parts = [match[1], match[3] || match[5], match[4] || match[6]];
+  const date = parts.map((part) => part.padStart(2, '0')).join('-');
+  return isDatetime(`${date}T00:00`) ? date : null;
+}
+
 // 日付セル（Date）か文字列を "YYYY-MM-DDTHH:mm" にする。読めなければ null
 function toDatetime(value) {
   if (Object.prototype.toString.call(value) === '[object Date]') {
@@ -141,5 +179,5 @@ function isDuplicate(ids, id) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { judgeAuth, isJwtShaped, validateInput, asText, recordToRow, rowToRecord, formatJst, bareId, isDuplicate };
+  module.exports = { judgeAuth, isJwtShaped, validateInput, asText, recordToRow, rowToRecord, formatJst, bareId, isDuplicate, splitFoods, rowToPlan };
 }

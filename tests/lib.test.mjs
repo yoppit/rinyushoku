@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import logic from '../gas/logic.js';
-import { todayString, formatDay, groupByDay, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError, describeSaveError, hasInput, isStale, mergeRecords } from '../docs/js/lib.js';
+import { todayString, formatDay, groupByDay, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError, describeSaveError, hasInput, isStale, mergeRecords, foodOptions, upcomingPlans, isManualFood } from '../docs/js/lib.js';
 
 test('朝9時前でも当日', () => assert.equal(todayString(new Date(2027, 0, 18, 0, 30)), '2027-01-18'));
 test('日付表示', () => assert.equal(formatDay('2027-01-18'), '1月18日（月）'));
@@ -75,4 +75,26 @@ test('一覧はサーバーの内容に置き換え、読み込み中に保存�
   const server = [{ id: 'a', memo: '新' }];
   assert.deepEqual(mergeRecords(server, []), server);
   assert.deepEqual(mergeRecords(server, [{ id: 'b' }, { id: 'a', memo: '旧' }]), [{ id: 'b' }, { id: 'a', memo: '新' }]);
+});
+
+const plans = [{ date: '2027-01-17', foods: ['かぼちゃ', 'にんじん'] }, { date: '2027-01-19', foods: ['とうふ'] }, { date: '2027-01-18', foods: ['にんじん'] }];
+test('選択肢は重複なし', () => assert.deepEqual(foodOptions(plans, '2027-01-18'), { today: ['にんじん'], others: ['かぼちゃ', 'とうふ'] }));
+test('予定がなければ選択肢は空', () => assert.deepEqual(foodOptions([], '2027-01-18'), { today: [], others: [] }));
+test('今日以降を日付順', () => assert.deepEqual(upcomingPlans(plans, '2027-01-18').map(p => p.date), ['2027-01-18', '2027-01-19']));
+test('手入力にするかの判定', () => {
+  const options = { today: ['にんじん'], others: ['とうふ'] };
+  assert.equal(isManualFood('', options, false), false);
+  assert.equal(isManualFood(' とうふ ', options, false), false);
+  assert.equal(isManualFood('バナナ', options, false), true);
+  // 入力中の欄は隠さない
+  assert.equal(isManualFood('とうふ', options, true), true);
+  assert.equal(isManualFood('', options, true), true);
+});
+test('50文字を超える食材は選択肢に出さない', () => {
+  const ok = 'あ'.repeat(50);
+  const long = 'い'.repeat(51);
+  const list = [{ date: '2027-01-18', foods: [long, ok] }, { date: '2027-01-19', foods: [long] }];
+  assert.deepEqual(foodOptions(list, '2027-01-18'), { today: [ok], others: [] });
+  // 予定の表示には残す
+  assert.deepEqual(upcomingPlans(list, '2027-01-18')[0].foods, [long, ok]);
 });
