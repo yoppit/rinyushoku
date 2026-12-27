@@ -1,5 +1,5 @@
 // DOMの組み立て。文字列はすべて textContent で入れる（HTMLとして解釈させない）
-import { REACTIONS, MAX_ITEMS, formatDay, groupByDay, upcomingPlans, isManualFood } from './lib.js';
+import { REACTIONS, MAX_ITEMS, formatDay, groupByDay, upcomingPlans, isManualFood, formatItems, copyText, copyAllText } from './lib.js';
 
 // 「その他（手入力）」の値。食材は前後の空白を除くので、重ならない
 const OTHER = ' other';
@@ -21,6 +21,35 @@ export function button(text, onClick, className = '') {
   const node = element('button', text, className);
   node.type = 'button';
   node.addEventListener('click', onClick);
+  return node;
+}
+
+// 直前のコピー結果。一覧を描き直しても表示を保つ。内容が変わったボタンは元の表示に戻る
+let lastCopy = null;
+
+export function resetCopy() {
+  lastCopy = null;
+}
+
+function copyButton(key, label, text, className = '') {
+  const node = button('', () => {
+    const done = (result) => {
+      lastCopy = { key, text, result };
+      // 書き込みを待つ間に描き直されることがあるので、今あるボタンをすべて更新する
+      for (const other of document.querySelectorAll('.copy')) other.showCopyResult();
+    };
+    const failed = () => done('コピーできませんでした');
+    if (!navigator.clipboard) {
+      failed();
+      return;
+    }
+    // iOSはタップの処理内で呼ばないと失敗する
+    navigator.clipboard.writeText(text).then(() => done('コピー済み ✓'), failed);
+  }, `secondary copy ${className}`.trim());
+  node.showCopyResult = () => {
+    node.textContent = lastCopy?.key === key && lastCopy.text === text ? lastCopy.result : label;
+  };
+  node.showCopyResult();
   return node;
 }
 
@@ -61,17 +90,21 @@ function recordCard(record) {
     element('span', record.author, 'record-author'),
     element('span', record.reaction, 'badge'),
   );
-  const foods = record.items.map(({ food, amount }) => (amount ? `${food} ${amount}` : food)).join('・');
-  const nodes = [head, element('p', foods, 'record-text')];
+  const nodes = [head];
+  const foods = formatItems(record.items);
+  if (foods) nodes.push(element('p', foods, 'record-text'));
   if (record.memo) nodes.push(element('p', record.memo, 'record-text memo'));
+  nodes.push(copyButton(record.id, 'コピー', copyText(record)));
   return card(...nodes);
 }
 
 // 献立名は食材を「＋」でつなぐ
-function planLines(plan) {
-  const lines = [element('p', plan.foods.join('＋'), 'record-text')];
-  if (plan.memo) lines.push(element('p', plan.memo, 'record-text memo'));
-  return lines;
+// 食材を左、備考を右に並べる。備考がなければ食材が全幅になる
+function planRow(plan) {
+  const row = element('div', '', 'plan');
+  row.append(element('p', plan.foods.join('＋'), 'record-text'));
+  if (plan.memo) row.append(element('p', plan.memo, 'record-text memo'));
+  return row;
 }
 
 // 今日: 日付、今日の予定、今日の記録
@@ -79,7 +112,7 @@ export function todayView(today, records, { plans, loading, onAdd }) {
   const list = records.filter((record) => record.datetime.startsWith(today));
   const todays = plans.filter((plan) => plan.date === today);
   const nodes = [element('h2', formatDay(today), 'day')];
-  if (todays.length) nodes.push(card(element('h2', '今日の予定'), ...todays.flatMap(planLines)));
+  if (todays.length) nodes.push(card(element('h2', '今日の予定'), ...todays.map(planRow)));
   else if (!loading) nodes.push(card(element('h2', '今日の予定'), element('p', '今日の予定はありません。')));
   nodes.push(button('＋ 記録する', onAdd, 'primary wide'));
   if (list.length) nodes.push(...groupByDay(list)[0].records.map(recordCard));
@@ -89,7 +122,13 @@ export function todayView(today, records, { plans, loading, onAdd }) {
 
 export function historyView(records, { loading }) {
   if (!records.length) return loading ? [] : [card(element('p', '記録はまだありません。'))];
-  return groupByDay(records).flatMap((group) => [element('h2', formatDay(group.date), 'day'), ...group.records.map(recordCard)]);
+  const groups = groupByDay(records);
+  // 画面の並びのままコピーする
+  const all = copyAllText(groups.flatMap((group) => group.records));
+  return [
+    copyButton('all', 'すべてコピー', all, 'wide'),
+    ...groups.flatMap((group) => [element('h2', formatDay(group.date), 'day'), ...group.records.map(recordCard)]),
+  ];
 }
 
 // 予定: 今日以降を日付順（閲覧のみ）
@@ -99,7 +138,7 @@ export function plansView(today, plans, { loading }) {
   const dates = [...new Set(list.map((plan) => plan.date))];
   return dates.flatMap((date) => [
     element('h2', formatDay(date), 'day'),
-    card(...list.filter((plan) => plan.date === date).flatMap(planLines)),
+    card(...list.filter((plan) => plan.date === date).map(planRow)),
   ]);
 }
 

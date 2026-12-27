@@ -5,7 +5,7 @@ import {
   todayString, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError,
   describeSaveError, hasInput, isStale, mergeRecords, foodOptions,
 } from './lib.js';
-import { element, card, button, tabBar, todayView, historyView, plansView, formView } from './views.js';
+import { element, card, button, tabBar, todayView, historyView, plansView, formView, resetCopy } from './views.js';
 
 const DRAFT_KEY = 'recordDraft';
 // この場合は画面全体を置き換える
@@ -75,6 +75,7 @@ function render() {
 
 function select(view) {
   state.view = view;
+  resetCopy();
   render();
   window.scrollTo(0, 0);
 }

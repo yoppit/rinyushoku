@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import logic from '../gas/logic.js';
-import { todayString, formatDay, groupByDay, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError, describeSaveError, hasInput, isStale, mergeRecords, foodOptions, upcomingPlans, isManualFood } from '../docs/js/lib.js';
+import { todayString, formatDay, groupByDay, checkForm, newForm, toRecord, parseDraft, isSameRecord, describeError, describeSaveError, hasInput, isStale, mergeRecords, foodOptions, upcomingPlans, isManualFood, copyText, copyAllText } from '../docs/js/lib.js';
 
 test('朝9時前でも当日', () => assert.equal(todayString(new Date(2027, 0, 18, 0, 30)), '2027-01-18'));
 test('日付表示', () => assert.equal(formatDay('2027-01-18'), '1月18日（月）'));
@@ -98,3 +98,16 @@ test('50文字を超える食材は選択肢に出さない', () => {
   // 予定の表示には残す
   assert.deepEqual(upcomingPlans(list, '2027-01-18')[0].foods, [long, ok]);
 });
+
+const copied = { datetime: '2027-01-18T10:00', author: 'ママ', items: [{ food: '10倍がゆ', amount: '小さじ3' }, { food: 'にんじん', amount: '小さじ1' }], reaction: 'よく食べた', memo: '食後の様子は変わりなし。' };
+const copiedText = '1月18日（月）10:00 記録: ママ\n10倍がゆ 小さじ3・にんじん 小さじ1\n様子: よく食べた\nメモ: 食後の様子は変わりなし。';
+test('コピーの形式', () => assert.equal(copyText(copied), copiedText));
+test('量とメモが空のコピー', () => assert.equal(copyText({ ...copied, items: [{ food: 'とうふ', amount: '' }], memo: '' }), '1月18日（月）10:00 記録: ママ\nとうふ\n様子: よく食べた'));
+test('すべてコピー', () => assert.equal(copyAllText([copied, copied]), `${copiedText}\n\n${copiedText}`));
+
+test('手入力の欠けた行は空行や見出しだけの行を作らない', () => {
+  const bare = { ...copied, author: '', items: [], reaction: '', memo: ' \n ' };
+  assert.equal(copyText(bare), '1月18日（月）10:00');
+  assert.equal(copyText({ ...bare, items: [{ food: '', amount: '1' }, { food: 'とうふ', amount: '' }] }), '1月18日（月）10:00\nとうふ');
+});
+test('メモ内の空行はコピーでは詰める', () => assert.equal(copyText({ ...copied, memo: '\n1行目\n\n \r\n2行目\n' }), `${copiedText.split('\nメモ')[0]}\nメモ: 1行目\n2行目`));

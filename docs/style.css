@@ -133,6 +133,24 @@ main > .wide {
   font-size: 0.875rem;
 }
 
+/* 予定は食材と備考を半分ずつ横に並べる。長い文は各列の中で折り返す */
+.plan {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.plan > p {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.card > .copy {
+  display: block;
+  margin-left: auto;
+}
+
 fieldset {
   min-width: 0;
   margin: 0;

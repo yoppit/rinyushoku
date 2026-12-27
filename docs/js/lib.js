@@ -27,6 +27,27 @@ export function groupByDay(records) {
   return groups;
 }
 
+// 記録の食材と量を1行にする
+export function formatItems(items) {
+  return items.filter(({ food }) => food).map(({ food, amount }) => (amount ? `${food} ${amount}` : food)).join('・');
+}
+
+// 手入力の行は欠けがあるので、空の項目は行ごと省く（空行は記録の区切りに使う）
+export function copyText({ datetime, author, items, reaction, memo }) {
+  const when = `${formatDay(datetime.slice(0, 10))}${datetime.slice(11, 16)}`;
+  const lines = [author ? `${when} 記録: ${author}` : when];
+  const foods = formatItems(items);
+  if (foods) lines.push(foods);
+  if (reaction) lines.push(`様子: ${reaction}`);
+  const note = memo.trim().replace(/\n\s*\n/g, '\n');
+  if (note) lines.push(`メモ: ${note}`);
+  return lines.join('\n');
+}
+
+export function copyAllText(records) {
+  return records.map(copyText).join('\n\n');
+}
+
 // "YYYY-MM-DDTHH:mm" で、実在する日時か
 function isDatetime(value) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
